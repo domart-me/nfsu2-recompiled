@@ -16,9 +16,15 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Optional official GitHub updates. No APK is installed or downloaded in the background. */
 final class ReleaseUpdates {
-    private static final String REPO = "https://github.com/codepdbh/nfsu2-recompiled/";
+    private static final String REPOSITORY = "domart-me/nfsu2-recompiled";
+    private static final String REPO = "https://github.com/" + REPOSITORY + "/";
     static final String LATEST_PAGE = REPO + "releases/latest";
-    private static final String API = "https://api.github.com/repos/codepdbh/nfsu2-recompiled/releases/latest";
+    private static final String API = "https://api.github.com/repos/" + REPOSITORY + "/releases";
+    private static String releaseTag(String version) { return Uri.encode("v" + version); }
+    static String releasePage(String version) { return REPO + "releases/tag/" + releaseTag(version); }
+    private static SharedPreferences cache(Context context) {
+        return context.getSharedPreferences("nfsu2_fork_release_cache", 0);
+    }
     static final class Result {
         final String tag, url, error;
         Result(String tag, String url, String error) { this.tag = tag; this.url = url; this.error = error; }
@@ -34,7 +40,7 @@ final class ReleaseUpdates {
         Thread worker = new Thread(() -> {
             Result result;
             try { result = fetch(app, force); }
-            catch (Exception error) { result = new Result(null, null, "No se pudo consultar GitHub. Comprueba tu conexión e inténtalo después."); }
+            catch (Exception error) { result = new Result(null, null, AppLanguage.wrap(app).getString(R.string.support_updates_check_failed)); }
             Result value = result;
             main.post(() -> callback.accept(value));
         }, "GitHubReleaseCheck");
@@ -73,7 +79,7 @@ final class ReleaseUpdates {
             String notes = null;
             try {
                 HttpsURLConnection connection = (HttpsURLConnection) new URL(
-                        "https://api.github.com/repos/codepdbh/nfsu2-recompiled/releases/tags/v" + Uri.encode(version)).openConnection();
+                        API + "/tags/" + releaseTag(version)).openConnection();
                 connection.setConnectTimeout(6000); connection.setReadTimeout(6000);
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
                 connection.setRequestProperty("User-Agent", "NFSU2-Android-Evolved/" + version);
@@ -107,14 +113,14 @@ final class ReleaseUpdates {
     }
 
     private static Result fetch(Context context, boolean force) throws Exception {
-        SharedPreferences prefs = prefs(context);
+        SharedPreferences prefs = cache(context);
         long age = System.currentTimeMillis() - prefs.getLong("last_check", 0);
         if (!force && age >= 0 && age < TimeUnit.HOURS.toMillis(6)) {
             String tag = prefs.getString("latest_tag", "");
             String url = prefs.getString("latest_url", REPO + "releases/latest");
             return new Result(tag, url.startsWith(REPO + "releases/") ? url : REPO + "releases/latest", null);
         }
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(API).openConnection();
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(API + "/latest").openConnection();
         connection.setConnectTimeout(6000); connection.setReadTimeout(6000);
         connection.setRequestProperty("Accept", "application/vnd.github+json");
         connection.setRequestProperty("User-Agent", "NFSU2-Android-Evolved/" + installed(context));
@@ -149,9 +155,9 @@ final class ReleaseUpdates {
                 JSONObject asset = assets.getJSONObject(i);
                 String name = asset.optString("name").toLowerCase(java.util.Locale.ROOT);
                 String download = asset.optString("browser_download_url");
-                if (name.endsWith(".apk") && download.startsWith(REPO + "releases/download/" + Uri.encode(tag) + "/")) {
+                if (name.endsWith("-" + wanted + ".apk") && download.startsWith(REPO + "releases/download/" + Uri.encode(tag) + "/")) {
                     url = download;
-                    if (name.contains(wanted)) break;
+                    break;
                 }
             }
             prefs.edit().putLong("last_check", System.currentTimeMillis())
